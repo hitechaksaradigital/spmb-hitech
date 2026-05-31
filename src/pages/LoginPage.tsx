@@ -6,10 +6,11 @@ import { GraduationCap, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Shield 
 interface Props {
   mode: 'login' | 'register';
   onNavigate: (page: Page) => void;
-  onLogin: (role: UserRole, name: string) => void;
+  onLogin: (email: string, password: string, role?: UserRole) => Promise<void>;
+  onRegister: (email: string, password: string, nama: string, noHp: string) => Promise<void>;
 }
 
-export default function LoginPage({ mode, onNavigate, onLogin }: Props) {
+export default function LoginPage({ mode, onNavigate, onLogin, onRegister }: Props) {
   const [isLogin, setIsLogin] = useState(mode === 'login');
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
@@ -20,21 +21,22 @@ export default function LoginPage({ mode, onNavigate, onLogin }: Props) {
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoading(true);
+    
     if (isLogin) {
-      const displayName = loginRole === 'siswa' ? 'Ahmad Rizky Pratama'
-        : loginRole === 'admin' ? 'Admin Verifikasi'
-        : loginRole === 'keuangan' ? 'Admin Keuangan'
-        : 'Dr. H. Suryadi, M.Pd';
-      onLogin(loginRole, displayName);
+      await onLogin(email, password, loginRole);
     } else {
-      onLogin('siswa', nama || 'Calon Siswa Baru');
+      await onRegister(email, password, nama, noHp);
     }
+    
+    setLoading(false);
   };
 
-  const handleForgotPassword = (e: React.FormEvent) => {
+  const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setForgotSent(true);
     setTimeout(() => { setForgotSent(false); setShowForgot(false); }, 3000);
@@ -159,8 +161,8 @@ export default function LoginPage({ mode, onNavigate, onLogin }: Props) {
               </div>
             )}
 
-            <button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white py-3 rounded-xl font-semibold transition shadow-lg shadow-primary-200">
-              {isLogin ? 'Masuk' : 'Daftar Akun'}
+            <button type="submit" disabled={loading} className="w-full bg-primary-600 hover:bg-primary-700 text-white py-3 rounded-xl font-semibold transition shadow-lg shadow-primary-200 disabled:opacity-50">
+              {loading ? 'Memproses...' : isLogin ? 'Masuk' : 'Daftar Akun'}
             </button>
           </form>
 
@@ -176,14 +178,14 @@ export default function LoginPage({ mode, onNavigate, onLogin }: Props) {
               </button>
             </div>
           )}
-        </div>
 
-        <p className="text-center text-sm text-gray-500 mt-6">
-          {isLogin ? 'Belum punya akun? ' : 'Sudah punya akun? '}
-          <button onClick={() => setIsLogin(!isLogin)} className="text-primary-600 font-semibold hover:text-primary-700">
-            {isLogin ? 'Daftar Sekarang' : 'Masuk'}
-          </button>
-        </p>
+          <p className="text-center text-sm text-gray-500 mt-6">
+            {isLogin ? 'Belum punya akun? ' : 'Sudah punya akun? '}
+            <button onClick={() => setIsLogin(!isLogin)} className="text-primary-600 font-semibold hover:text-primary-700">
+              {isLogin ? 'Daftar Sekarang' : 'Masuk'}
+            </button>
+          </p>
+        </div>
       </div>
     </div>
   );

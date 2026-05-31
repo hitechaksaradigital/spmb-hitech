@@ -13,9 +13,11 @@ export interface TimelineItem {
   judul: string;
   deskripsi: string;
   status: 'selesai' | 'aktif' | 'mendatang';
+  created_at?: string;
 }
 
 export interface FAQItem {
+  id?: string;
   pertanyaan: string;
   jawaban: string;
 }
@@ -30,13 +32,18 @@ export interface CalonSiswa {
   tanggalLahir: string;
   jenisKelamin: string;
   alamat: string;
+  alamatOrtu?: string;
   namaAyah: string;
   namaIbu: string;
   noHpOrtu: string;
   pekerjaanAyah: string;
   pekerjaanIbu: string;
   sekolahAsal: string;
-  nilaiRata: number;
+  nilaiMtk?: number;
+  nilaiIpa?: number;
+  nilaiBindo?: number;
+  nilaiBing?: number;
+  nilaiRata: number | null;
   jurusan1: string;
   jurusan2: string;
   status: 'draft' | 'menunggu_verifikasi' | 'terverifikasi' | 'lulus' | 'tidak_lulus' | 'diterima';
@@ -46,8 +53,9 @@ export interface CalonSiswa {
   nilaiWawancara: number | null;
   totalSkor: number | null;
   gelombang: number;
-  createdAt: string;
-  dokumen: Dokumen[];
+  createdAt?: string;
+  created_at?: string;
+  dokumen?: Dokumen[];
 }
 
 export interface Dokumen {
@@ -72,6 +80,7 @@ export interface Gelombang {
   mulai: string;
   selesai: string;
   status: 'aktif' | 'nonaktif' | 'selesai';
+  created_at?: string;
 }
 
 export type UserRole = 'siswa' | 'admin' | 'keuangan' | 'kepala_sekolah';
@@ -85,4 +94,5 @@ export interface Transaksi {
   status: 'pending' | 'sukses' | 'gagal';
   tanggal: string;
   kodeVA: string;
+  created_at?: string;
 }

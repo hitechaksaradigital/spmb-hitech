@@ -4,23 +4,27 @@ import {
   ChevronRight, Save, CheckCircle, AlertCircle, Clock, Download, QrCode,
   RefreshCw, Eye, X, Printer, FileCheck
 } from 'lucide-react';
-import { jurusanList } from '../data';
+import { useJurusan } from '../hooks/useData';
+import { useCalonSiswa } from '../hooks/useCalonSiswa';
+import { supabase } from '../lib/supabase';
 
 type Tab = 'beranda' | 'formulir' | 'dokumen' | 'pembayaran' | 'pengumuman';
 
 interface Props {
+  userId: string;
   userName: string;
   onLogout: () => void;
 }
 
-export default function SiswaDashboard({ userName, onLogout }: Props) {
+export default function SiswaDashboard({ userId, userName, onLogout }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>('beranda');
   const [formStep, setFormStep] = useState(1);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [_showMobileNav, _setShowMobileNav] = useState(false);
   const [showKartuPeserta, setShowKartuPeserta] = useState(false);
+  const { data: jurusanList } = useJurusan();
+  const { data: siswa, loading, updateForm, uploadDocument } = useCalonSiswa(userId);
 
-  // Form data
   const [formData, setFormData] = useState({
     namaLengkap: userName || '', nisn: '', tempatLahir: '', tanggalLahir: '', jenisKelamin: '',
     alamat: '', namaAyah: '', namaIbu: '', noHpOrtu: '', pekerjaanAyah: '', pekerjaanIbu: '', alamatOrtu: '',
@@ -28,7 +32,6 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
     jurusan1: '', jurusan2: '',
   });
 
-  // Document upload states
   const [documents, setDocuments] = useState([
     { id: 'kk', nama: 'Kartu Keluarga', status: 'belum_upload' as string, file: null as string | null },
     { id: 'akta', nama: 'Akta Kelahiran', status: 'belum_upload' as string, file: null as string | null },
@@ -37,7 +40,32 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
     { id: 'sertifikat', nama: 'Sertifikat Prestasi', status: 'diperiksa' as string, file: 'sertifikat_olimpiade.pdf' as string | null },
   ]);
 
-  // Autosave
+  useEffect(() => {
+    if (siswa) {
+      setFormData({
+        namaLengkap: siswa.nama || userName || '',
+        nisn: siswa.nisn || '',
+        tempatLahir: (siswa as any).tempat_lahir || '',
+        tanggalLahir: (siswa as any).tanggal_lahir || '',
+        jenisKelamin: (siswa as any).jenis_kelamin || '',
+        alamat: siswa.alamat || '',
+        namaAyah: (siswa as any).nama_ayah || '',
+        namaIbu: (siswa as any).nama_ibu || '',
+        noHpOrtu: (siswa as any).no_hp_ortu || '',
+        pekerjaanAyah: (siswa as any).pekerjaan_ayah || '',
+        pekerjaanIbu: (siswa as any).pekerjaan_ibu || '',
+        alamatOrtu: (siswa as any).alamat_ortu || '',
+        sekolahAsal: (siswa as any).sekolah_asal || '',
+        nilaiMtk: (siswa as any).nilai_mtk || '',
+        nilaiIpa: (siswa as any).nilai_ipa || '',
+        nilaiBindo: (siswa as any).nilai_bindo || '',
+        nilaiBing: (siswa as any).nilai_bing || '',
+        jurusan1: siswa.jurusan1 || '',
+        jurusan2: siswa.jurusan2 || '',
+      });
+    }
+  }, [siswa, userName]);
+
   useEffect(() => {
     const interval = setInterval(() => {
       setLastSaved(new Date());
@@ -45,14 +73,55 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
     return () => clearInterval(interval);
   }, []);
 
-  const updateForm = (field: string, value: string) => {
+  const updateFormField = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleFileUpload = (docId: string) => {
-    setDocuments(prev => prev.map(d =>
-      d.id === docId ? { ...d, status: 'diperiksa', file: `${docId}_uploaded.pdf`, alasan: undefined } : d
-    ));
+  const handleFileUpload = async (docId: string) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.jpg,.jpeg,.png,.pdf';
+    input.onchange = async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (file) {
+        await uploadDocument(userId, docId, file);
+        setDocuments(prev => prev.map(d =>
+          d.id === docId ? { ...d, status: 'diperiksa', file: file.name, alasan: undefined } : d
+        ));
+      }
+    };
+    input.click();
+  };
+
+  const handleSaveDraft = async () => {
+    const nilaiRata = formData.nilaiMtk && formData.nilaiIpa && formData.nilaiBindo && formData.nilaiBing
+      ? ((Number(formData.nilaiMtk) + Number(formData.nilaiIpa) + Number(formData.nilaiBindo) + Number(formData.nilaiBing)) / 4).toFixed(1)
+      : null;
+
+    await updateForm({
+      nama: formData.namaLengkap,
+      nisn: formData.nisn,
+      tempat_lahir: formData.tempatLahir,
+      tanggal_lahir: formData.tanggalLahir,
+      jenis_kelamin: formData.jenisKelamin,
+      alamat: formData.alamat,
+      nama_ayah: formData.namaAyah,
+      nama_ibu: formData.namaIbu,
+      no_hp_ortu: formData.noHpOrtu,
+      pekerjaan_ayah: formData.pekerjaanAyah,
+      pekerjaan_ibu: formData.pekerjaanIbu,
+      alamat_ortu: formData.alamatOrtu,
+      sekolah_asal: formData.sekolahAsal,
+      nilai_mtk: Number(formData.nilaiMtk),
+      nilai_ipa: Number(formData.nilaiIpa),
+      nilai_bindo: Number(formData.nilaiBindo),
+      nilai_bing: Number(formData.nilaiBing),
+      nilai_rata: nilaiRata ? Number(nilaiRata) : null,
+      jurusan1: formData.jurusan1,
+      jurusan2: formData.jurusan2,
+      status: 'draft',
+    });
+    setLastSaved(new Date());
   };
 
   const navItems: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -71,6 +140,10 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
       default: return <span className="flex items-center gap-1 text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-1 rounded-full"><Upload className="w-3 h-3" /> Belum Upload</span>;
     }
   };
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
@@ -152,10 +225,10 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: 'Status Formulir', value: 'Draft', color: 'bg-amber-50 text-amber-700', icon: <FileText className="w-5 h-5 text-amber-500" /> },
+                  { label: 'Status Formulir', value: siswa?.status || 'Draft', color: 'bg-amber-50 text-amber-700', icon: <FileText className="w-5 h-5 text-amber-500" /> },
                   { label: 'Status Berkas', value: '3/5 Selesai', color: 'bg-primary-50 text-primary-700', icon: <Upload className="w-5 h-5 text-primary-500" /> },
-                  { label: 'Status Bayar', value: 'Belum Bayar', color: 'bg-rose-50 text-rose-700', icon: <CreditCard className="w-5 h-5 text-rose-500" /> },
-                  { label: 'No. Pendaftaran', value: 'STD-0031', color: 'bg-violet-50 text-violet-700', icon: <User className="w-5 h-5 text-violet-500" /> },
+                  { label: 'Status Bayar', value: (siswa as any)?.status_bayar === 'lunas' ? 'Lunas' : (siswa as any)?.status_bayar === 'menunggu' ? 'Menunggu' : 'Belum Bayar', color: 'bg-rose-50 text-rose-700', icon: <CreditCard className="w-5 h-5 text-rose-500" /> },
+                  { label: 'No. Pendaftaran', value: siswa?.id || 'STD-0001', color: 'bg-violet-50 text-violet-700', icon: <User className="w-5 h-5 text-violet-500" /> },
                 ].map((card, i) => (
                   <div key={i} className={`rounded-xl p-4 ${card.color} border border-current/10`}>
                     <div className="flex items-center justify-between mb-2">{card.icon}<span className="text-xs opacity-70">{card.label}</span></div>
@@ -168,9 +241,9 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                 <h3 className="font-bold text-gray-900 mb-4">Langkah Selanjutnya</h3>
                 <div className="space-y-3">
                   {[
-                    { step: 1, label: 'Lengkapi Formulir Pendaftaran', done: false, action: () => setActiveTab('formulir') },
+                    { step: 1, label: 'Lengkapi Formulir Pendaftaran', done: !!siswa?.nisn, action: () => setActiveTab('formulir') },
                     { step: 2, label: 'Upload Dokumen Persyaratan', done: false, action: () => setActiveTab('dokumen') },
-                    { step: 3, label: 'Lakukan Pembayaran', done: false, action: () => setActiveTab('pembayaran') },
+                    { step: 3, label: 'Lakukan Pembayaran', done: (siswa as any)?.status_bayar === 'lunas', action: () => setActiveTab('pembayaran') },
                     { step: 4, label: 'Tunggu Verifikasi & Pengumuman', done: false, action: () => setActiveTab('pengumuman') },
                   ].map(s => (
                     <button key={s.step} onClick={s.action} className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 transition text-left border border-gray-100">
@@ -210,7 +283,6 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                 )}
               </div>
 
-              {/* Progress */}
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4].map(s => (
                   <div key={s} className="flex-1 flex items-center gap-1">
@@ -233,24 +305,24 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Nama Lengkap *</label>
-                        <input type="text" value={formData.namaLengkap} onChange={e => updateForm('namaLengkap', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Sesuai akta kelahiran" />
+                        <input type="text" value={formData.namaLengkap} onChange={e => updateFormField('namaLengkap', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Sesuai akta kelahiran" />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">NISN *</label>
-                        <input type="text" value={formData.nisn} onChange={e => { if (/^\d{0,10}$/.test(e.target.value)) updateForm('nisn', e.target.value); }} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="10 digit angka" maxLength={10} />
+                        <input type="text" value={formData.nisn} onChange={e => { if (/^\d{0,10}$/.test(e.target.value)) updateFormField('nisn', e.target.value); }} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="10 digit angka" maxLength={10} />
                         {formData.nisn && formData.nisn.length !== 10 && <p className="text-xs text-rose-500 mt-1">NISN harus 10 digit</p>}
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Tempat Lahir *</label>
-                        <input type="text" value={formData.tempatLahir} onChange={e => updateForm('tempatLahir', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Kota kelahiran" />
+                        <input type="text" value={formData.tempatLahir} onChange={e => updateFormField('tempatLahir', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Kota kelahiran" />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal Lahir *</label>
-                        <input type="date" value={formData.tanggalLahir} onChange={e => updateForm('tanggalLahir', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
+                        <input type="date" value={formData.tanggalLahir} onChange={e => updateFormField('tanggalLahir', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Jenis Kelamin *</label>
-                        <select value={formData.jenisKelamin} onChange={e => updateForm('jenisKelamin', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none bg-white">
+                        <select value={formData.jenisKelamin} onChange={e => updateFormField('jenisKelamin', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none bg-white">
                           <option value="">Pilih</option>
                           <option value="L">Laki-laki</option>
                           <option value="P">Perempuan</option>
@@ -259,7 +331,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Alamat Lengkap *</label>
-                      <textarea value={formData.alamat} onChange={e => updateForm('alamat', e.target.value)} rows={3} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none resize-none" placeholder="Alamat lengkap sesuai KTP/KK" />
+                      <textarea value={formData.alamat} onChange={e => updateFormField('alamat', e.target.value)} rows={3} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none resize-none" placeholder="Alamat lengkap sesuai KTP/KK" />
                     </div>
                   </div>
                 )}
@@ -271,11 +343,11 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Nama Ayah *</label>
-                        <input type="text" value={formData.namaAyah} onChange={e => updateForm('namaAyah', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
+                        <input type="text" value={formData.namaAyah} onChange={e => updateFormField('namaAyah', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Pekerjaan Ayah *</label>
-                        <select value={formData.pekerjaanAyah} onChange={e => updateForm('pekerjaanAyah', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none">
+                        <select value={formData.pekerjaanAyah} onChange={e => updateFormField('pekerjaanAyah', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none">
                           <option value="">Pilih</option>
                           <option value="PNS">PNS</option>
                           <option value="Wiraswasta">Wiraswasta</option>
@@ -287,11 +359,11 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Nama Ibu *</label>
-                        <input type="text" value={formData.namaIbu} onChange={e => updateForm('namaIbu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
+                        <input type="text" value={formData.namaIbu} onChange={e => updateFormField('namaIbu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Pekerjaan Ibu *</label>
-                        <select value={formData.pekerjaanIbu} onChange={e => updateForm('pekerjaanIbu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none">
+                        <select value={formData.pekerjaanIbu} onChange={e => updateFormField('pekerjaanIbu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none">
                           <option value="">Pilih</option>
                           <option value="Ibu Rumah Tangga">Ibu Rumah Tangga</option>
                           <option value="PNS">PNS</option>
@@ -303,12 +375,12 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">No. HP Orang Tua *</label>
-                        <input type="tel" value={formData.noHpOrtu} onChange={e => updateForm('noHpOrtu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="08xxxxxxxxxx" />
+                        <input type="tel" value={formData.noHpOrtu} onChange={e => updateFormField('noHpOrtu', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="08xxxxxxxxxx" />
                       </div>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Alamat Orang Tua</label>
-                      <textarea value={formData.alamatOrtu} onChange={e => updateForm('alamatOrtu', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none resize-none" placeholder="Isi jika berbeda dari alamat siswa" />
+                      <textarea value={formData.alamatOrtu} onChange={e => updateFormField('alamatOrtu', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none resize-none" placeholder="Isi jika berbeda dari alamat siswa" />
                     </div>
                   </div>
                 )}
@@ -319,7 +391,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                     <h3 className="font-bold text-lg text-gray-900 mb-4">📚 Data Akademik</h3>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Sekolah Asal *</label>
-                      <input type="text" value={formData.sekolahAsal} onChange={e => updateForm('sekolahAsal', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Nama SMP/MTs asal" />
+                      <input type="text" value={formData.sekolahAsal} onChange={e => updateFormField('sekolahAsal', e.target.value)} className="w-full border border-gray-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none" placeholder="Nama SMP/MTs asal" />
                     </div>
                     <p className="text-sm text-gray-600 font-medium">Nilai Rata-rata Rapor (Semester 1-5):</p>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -331,7 +403,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                       ].map(n => (
                         <div key={n.key}>
                           <label className="block text-xs font-medium text-gray-600 mb-1">{n.label}</label>
-                          <input type="number" min="0" max="100" value={(formData as any)[n.key]} onChange={e => updateForm(n.key, e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none text-center" placeholder="0-100" />
+                          <input type="number" min="0" max="100" value={(formData as any)[n.key]} onChange={e => updateFormField(n.key, e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none text-center" placeholder="0-100" />
                         </div>
                       ))}
                     </div>
@@ -354,7 +426,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                           const full = j.terisi >= j.kuota;
                           return (
                             <button key={j.id} type="button" disabled={full}
-                              onClick={() => updateForm('jurusan1', j.id)}
+                              onClick={() => updateFormField('jurusan1', j.id)}
                               className={`p-4 rounded-xl border-2 text-left transition ${formData.jurusan1 === j.id ? 'border-primary-500 bg-primary-50' : full ? 'border-gray-100 bg-gray-50 opacity-50 cursor-not-allowed' : 'border-gray-200 hover:border-primary-300'}`}
                             >
                               <div className="flex items-center gap-2 mb-1">
@@ -374,7 +446,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                           const full = j.terisi >= j.kuota;
                           return (
                             <button key={j.id} type="button" disabled={full}
-                              onClick={() => updateForm('jurusan2', j.id)}
+                              onClick={() => updateFormField('jurusan2', j.id)}
                               className={`p-4 rounded-xl border-2 text-left transition ${formData.jurusan2 === j.id ? 'border-violet-500 bg-violet-50' : full ? 'border-gray-100 bg-gray-50 opacity-50 cursor-not-allowed' : 'border-gray-200 hover:border-violet-300'}`}
                             >
                               <div className="flex items-center gap-2 mb-1">
@@ -391,7 +463,6 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                 )}
               </div>
 
-              {/* Navigation Buttons */}
               <div className="flex justify-between">
                 <button onClick={() => setFormStep(Math.max(1, formStep - 1))} disabled={formStep === 1}
                   className={`px-6 py-2.5 rounded-xl font-medium transition ${formStep === 1 ? 'text-gray-400 cursor-not-allowed' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
@@ -399,7 +470,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                   Sebelumnya
                 </button>
                 <div className="flex gap-3">
-                  <button onClick={() => setLastSaved(new Date())} className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition flex items-center gap-1 text-sm">
+                  <button onClick={handleSaveDraft} className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition flex items-center gap-1 text-sm">
                     <Save className="w-4 h-4" /> Simpan Draft
                   </button>
                   {formStep < 4 ? (
@@ -407,7 +478,7 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                       Selanjutnya <ChevronRight className="w-4 h-4" />
                     </button>
                   ) : (
-                    <button onClick={() => { setLastSaved(new Date()); setActiveTab('dokumen'); }} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition flex items-center gap-1">
+                    <button onClick={() => { handleSaveDraft(); setActiveTab('dokumen'); }} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition flex items-center gap-1">
                       <CheckCircle className="w-4 h-4" /> Kirim Formulir
                     </button>
                   )}
@@ -477,11 +548,13 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
               <div className="bg-white rounded-xl border border-gray-200 p-6">
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="font-bold text-gray-900">Invoice Pendaftaran</h3>
-                  <span className="bg-amber-100 text-amber-700 text-xs font-bold px-3 py-1 rounded-full">BELUM BAYAR</span>
+                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${(siswa as any)?.status_bayar === 'lunas' ? 'bg-emerald-100 text-emerald-700' : (siswa as any)?.status_bayar === 'menunggu' ? 'bg-amber-100 text-amber-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {(siswa as any)?.status_bayar === 'lunas' ? 'LUNAS' : (siswa as any)?.status_bayar === 'menunggu' ? 'MENUNGGU' : 'BELUM BAYAR'}
+                  </span>
                 </div>
                 <div className="space-y-3 mb-6">
                   <div className="flex justify-between text-sm"><span className="text-gray-600">Biaya Pendaftaran</span><span className="font-semibold">Rp 150.000</span></div>
-                  <div className="flex justify-between text-sm"><span className="text-gray-600">Kode Pendaftaran</span><span className="font-mono text-primary-600">STD-0031</span></div>
+                  <div className="flex justify-between text-sm"><span className="text-gray-600">Kode Pendaftaran</span><span className="font-mono text-primary-600">{siswa?.id || 'STD-0001'}</span></div>
                   <div className="border-t pt-3 flex justify-between"><span className="font-bold">Total</span><span className="font-bold text-xl text-primary-600">Rp 150.000</span></div>
                 </div>
 
@@ -546,8 +619,8 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                   <div className="flex items-center gap-3">
                     <Clock className="w-8 h-8 text-white/80" />
                     <div>
-                      <p className="font-semibold text-lg">Menunggu Pengumuman</p>
-                      <p className="text-primary-100 text-sm">Hasil seleksi akan diumumkan pada 15 Mei 2026</p>
+                      <p className="font-semibold text-lg">{siswa?.status === 'diterima' ? 'Selamat! Anda Diterima' : siswa?.status === 'tidak_lulus' ? 'Mohon Maaf' : 'Menunggu Pengumuman'}</p>
+                      <p className="text-primary-100 text-sm">{siswa?.status === 'diterima' ? 'Anda telah diterima di SMK Hitech School' : siswa?.status === 'tidak_lulus' ? 'Anda belum lulus seleksi tahun ini' : 'Hasil seleksi akan diumumkan pada 15 Mei 2026'}</p>
                     </div>
                   </div>
                 </div>
@@ -599,10 +672,10 @@ export default function SiswaDashboard({ userName, onLogout }: Props) {
                         <p className="text-xs text-primary-600">KARTU PESERTA UJIAN MASUK</p>
                       </div>
                       <div className="grid grid-cols-2 gap-3 text-sm mb-4">
-                        <div><p className="text-gray-500 text-xs">Nomor Peserta</p><p className="font-bold text-gray-900">STD-0031</p></div>
-                        <div><p className="text-gray-500 text-xs">Gelombang</p><p className="font-bold text-gray-900">2</p></div>
+                        <div><p className="text-gray-500 text-xs">Nomor Peserta</p><p className="font-bold text-gray-900">{siswa?.id || 'STD-0001'}</p></div>
+                        <div><p className="text-gray-500 text-xs">Gelombang</p><p className="font-bold text-gray-900">{siswa?.gelombang || '2'}</p></div>
                         <div><p className="text-gray-500 text-xs">Nama</p><p className="font-bold text-gray-900">{userName}</p></div>
-                        <div><p className="text-gray-500 text-xs">Jurusan Pilihan 1</p><p className="font-bold text-gray-900">RPL</p></div>
+                        <div><p className="text-gray-500 text-xs">Jurusan Pilihan 1</p><p className="font-bold text-gray-900">{jurusanList.find(j => j.id === siswa?.jurusan1)?.nama.split(' ')[0] || 'RPL'}</p></div>
                       </div>
                       <div className="flex items-center justify-center bg-white rounded-lg p-3 border border-gray-200">
                         <div className="text-center">

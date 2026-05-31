@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Page } from '../App';
-import { siswaData, jurusanList, gelombangData, auditLogData, chartDailyData, chartWeeklyData, chartJurusanData, chartKonversiData } from '../data';
+import { useJurusan, useGelombang } from '../hooks/useData';
+import { useAllCalonSiswa } from '../hooks/useCalonSiswa';
 import {
   LogOut, BarChart3, Settings, FileDown, Shield, User,
   Home, TrendingUp, Users, CheckCircle, CreditCard,
@@ -21,24 +22,64 @@ interface Props {
 
 export default function KepsekDashboard({ userName, onLogout }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>('analitik');
-  const [gelombang, setGelombang] = useState(gelombangData);
   const [exportFormat, setExportFormat] = useState('xlsx');
 
-  const totalPendaftar = siswaData.length;
-  const totalLunas = siswaData.filter(s => s.statusBayar === 'lunas').length;
-  const totalDiterima = siswaData.filter(s => s.status === 'diterima' || s.status === 'lulus').length;
-  const konversiRate = Math.round((totalLunas / totalPendaftar) * 100);
+  const { data: jurusanList, updateKuota } = useJurusan();
+  const { data: gelombangData, updateStatus } = useGelombang();
+  const { data: allSiswa } = useAllCalonSiswa();
 
-  const toggleGelombang = (id: number) => {
-    setGelombang(prev => prev.map(g =>
-      g.id === id ? { ...g, status: g.status === 'aktif' ? 'nonaktif' : 'aktif' } : g
-    ));
+  const totalPendaftar = allSiswa.length;
+  const totalLunas = allSiswa.filter(s => s.statusBayar === 'lunas').length;
+  const totalDiterima = allSiswa.filter(s => s.status === 'diterima' || s.status === 'lulus').length;
+  const konversiRate = totalPendaftar > 0 ? Math.round((totalLunas / totalPendaftar) * 100) : 0;
+
+  const chartDailyData = [
+    { hari: 'Sen', pendaftar: 12 }, { hari: 'Sel', pendaftar: 19 },
+    { hari: 'Rab', pendaftar: 15 }, { hari: 'Kam', pendaftar: 22 },
+    { hari: 'Jum', pendaftar: 18 }, { hari: 'Sab', pendaftar: 8 },
+    { hari: 'Min', pendaftar: 5 },
+  ];
+
+  const chartWeeklyData = [
+    { minggu: 'Minggu 1', pendaftar: 45 }, { minggu: 'Minggu 2', pendaftar: 62 },
+    { minggu: 'Minggu 3', pendaftar: 38 }, { minggu: 'Minggu 4', pendaftar: 24 },
+  ];
+
+  const chartJurusanData = jurusanList.map((j, i) => ({
+    nama: j.nama.split(' ')[0],
+    value: j.terisi,
+    fill: ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'][i % 5],
+  }));
+
+  const chartKonversiData = [
+    { tahap: 'Buat Akun', jumlah: totalPendaftar },
+    { tahap: 'Isi Formulir', jumlah: Math.floor(totalPendaftar * 0.78) },
+    { tahap: 'Upload Berkas', jumlah: Math.floor(totalPendaftar * 0.68) },
+    { tahap: 'Bayar', jumlah: Math.floor(totalPendaftar * 0.58) },
+    { tahap: 'Selesai', jumlah: totalLunas },
+  ];
+
+  const toggleGelombang = async (id: number, currentStatus: string) => {
+    const newStatus = currentStatus === 'aktif' ? 'nonaktif' : 'aktif';
+    await updateStatus(id, newStatus);
   };
 
-  const updateKuota = (jurusanId: string, delta: number) => {
-    // In a real app this would update the backend
-    console.log(`Update kuota ${jurusanId} by ${delta}`);
+  const handleUpdateKuota = async (jurusanId: string, delta: number) => {
+    const jurusan = jurusanList.find(j => j.id === jurusanId);
+    if (jurusan) {
+      await updateKuota(jurusanId, jurusan.kuota + delta);
+    }
   };
+
+  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
+
+  const auditLogData = [
+    { id: '1', admin: 'Admin Verifikasi', aksi: 'Menyetujui berkas', target: 'Ahmad Rizky Pratama (STD-0001)', waktu: '2026-03-15 09:30:00', device: 'Chrome / Windows 11' },
+    { id: '2', admin: 'Admin Keuangan', aksi: 'Override pembayaran manual', target: 'Siti Nurhaliza (STD-0002)', waktu: '2026-03-15 10:15:00', device: 'Firefox / macOS' },
+    { id: '3', admin: 'Kepala Sekolah', aksi: 'Mengubah kuota jurusan RPL', target: 'Jurusan RPL: 60 → 72', waktu: '2026-03-14 14:00:00', device: 'Safari / iPad' },
+    { id: '4', admin: 'Admin Verifikasi', aksi: 'Menolak berkas (Foto blur)', target: 'Budi Santoso (STD-0003)', waktu: '2026-03-14 11:45:00', device: 'Chrome / Android' },
+    { id: '5', admin: 'Kepala Sekolah', aksi: 'Membuka Gelombang 2', target: 'Gelombang 2 Pendaftaran', waktu: '2026-03-01 08:00:00', device: 'Chrome / Windows 11' },
+  ];
 
   const navItems: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'analitik', label: 'Analitik', icon: <BarChart3 className="w-5 h-5" /> },
@@ -46,8 +87,6 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
     { id: 'ekspor', label: 'Ekspor Data', icon: <FileDown className="w-5 h-5" /> },
     { id: 'audit', label: 'Audit Log', icon: <Shield className="w-5 h-5" /> },
   ];
-
-  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
@@ -123,7 +162,6 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
             <div className="space-y-6 animate-fadeIn">
               <h1 className="text-2xl font-bold text-gray-900">Dashboard Analitik Eksekutif</h1>
 
-              {/* Summary Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { label: 'Total Pendaftar', value: totalPendaftar, icon: <Users className="w-5 h-5 text-primary-500" />, color: 'bg-primary-50 text-primary-700', trend: '+12%' },
@@ -141,7 +179,6 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                 ))}
               </div>
 
-              {/* Charts Row 1 */}
               <div className="grid lg:grid-cols-2 gap-6">
                 <div className="bg-white rounded-xl border border-gray-200 p-6">
                   <h3 className="font-bold text-gray-900 mb-4">📈 Tren Pendaftar Harian</h3>
@@ -170,7 +207,6 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                 </div>
               </div>
 
-              {/* Charts Row 2 */}
               <div className="grid lg:grid-cols-2 gap-6">
                 <div className="bg-white rounded-xl border border-gray-200 p-6">
                   <h3 className="font-bold text-gray-900 mb-4">🎯 Sebaran Jurusan Terfavorit</h3>
@@ -211,11 +247,10 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
             <div className="space-y-6 animate-fadeIn">
               <h1 className="text-2xl font-bold text-gray-900">Manajemen Kuota & Gelombang</h1>
 
-              {/* Gelombang */}
               <div className="bg-white rounded-xl border border-gray-200 p-6">
                 <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2"><Calendar className="w-5 h-5 text-violet-500" /> Gelombang Pendaftaran</h3>
                 <div className="space-y-4">
-                  {gelombang.map(g => (
+                  {gelombangData.map(g => (
                     <div key={g.id} className={`border-2 rounded-xl p-4 flex items-center justify-between ${g.status === 'aktif' ? 'border-emerald-300 bg-emerald-50' : g.status === 'selesai' ? 'border-gray-200 bg-gray-50' : 'border-gray-200'}`}>
                       <div>
                         <div className="flex items-center gap-2 mb-1">
@@ -227,7 +262,7 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                         <p className="text-sm text-gray-600">{g.mulai} s/d {g.selesai}</p>
                       </div>
                       {g.status !== 'selesai' && (
-                        <button onClick={() => toggleGelombang(g.id)}
+                        <button onClick={() => toggleGelombang(g.id, g.status)}
                           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${g.status === 'aktif' ? 'bg-rose-100 text-rose-700 hover:bg-rose-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'}`}
                         >
                           {g.status === 'aktif' ? <><Lock className="w-4 h-4" /> Tutup</> : <><Unlock className="w-4 h-4" /> Buka</>}
@@ -238,12 +273,11 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                 </div>
               </div>
 
-              {/* Kuota per Jurusan */}
               <div className="bg-white rounded-xl border border-gray-200 p-6">
                 <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2"><Settings className="w-5 h-5 text-violet-500" /> Pengaturan Kuota per Jurusan</h3>
                 <div className="space-y-4">
                   {jurusanList.map(j => {
-                    const persen = Math.round((j.terisi / j.kuota) * 100);
+                    const persen = j.kuota > 0 ? Math.round((j.terisi / j.kuota) * 100) : 0;
                     const isFull = persen >= 100;
                     return (
                       <div key={j.id} className="border border-gray-200 rounded-xl p-4">
@@ -256,9 +290,9 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <button onClick={() => updateKuota(j.id, -1)} className="w-8 h-8 bg-gray-100 hover:bg-gray-200 rounded-lg flex items-center justify-center text-gray-600 font-bold transition">-</button>
+                            <button onClick={() => handleUpdateKuota(j.id, -1)} className="w-8 h-8 bg-gray-100 hover:bg-gray-200 rounded-lg flex items-center justify-center text-gray-600 font-bold transition">-</button>
                             <span className="w-12 text-center font-bold text-gray-900">{j.kuota}</span>
-                            <button onClick={() => updateKuota(j.id, 1)} className="w-8 h-8 bg-gray-100 hover:bg-gray-200 rounded-lg flex items-center justify-center text-gray-600 font-bold transition">+</button>
+                            <button onClick={() => handleUpdateKuota(j.id, 1)} className="w-8 h-8 bg-gray-100 hover:bg-gray-200 rounded-lg flex items-center justify-center text-gray-600 font-bold transition">+</button>
                           </div>
                         </div>
                         <div className="w-full bg-gray-100 rounded-full h-3">
@@ -294,7 +328,7 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                     <p className="text-sm text-white/80">Jurusan</p>
                   </div>
                   <div className="bg-white/10 rounded-xl p-3 text-center backdrop-blur">
-                    <p className="text-2xl font-bold">2</p>
+                    <p className="text-2xl font-bold">{gelombangData.length}</p>
                     <p className="text-sm text-white/80">Gelombang</p>
                   </div>
                 </div>
@@ -326,8 +360,7 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                     <div className="grid sm:grid-cols-2 gap-3">
                       <select className="border border-gray-300 rounded-xl px-4 py-2.5 bg-white text-sm focus:ring-2 focus:ring-violet-500 outline-none">
                         <option>Semua Gelombang</option>
-                        <option>Gelombang 1</option>
-                        <option>Gelombang 2</option>
+                        {gelombangData.map(g => <option key={g.id}>{g.nama}</option>)}
                       </select>
                       <select className="border border-gray-300 rounded-xl px-4 py-2.5 bg-white text-sm focus:ring-2 focus:ring-violet-500 outline-none">
                         <option>Semua Jurusan</option>
@@ -400,7 +433,6 @@ export default function KepsekDashboard({ userName, onLogout }: Props) {
                 </div>
               </div>
 
-              {/* RBAC Overview */}
               <div className="bg-white rounded-xl border border-gray-200 p-6">
                 <h3 className="font-bold text-gray-900 mb-4">Hak Akses per Role (RBAC)</h3>
                 <div className="overflow-x-auto">

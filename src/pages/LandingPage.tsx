@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Page } from '../App';
-import { jurusanList, timelineData, faqData } from '../data';
+import { useJurusan, useTimeline, useFAQ } from '../hooks/useData';
 import {
   GraduationCap, Users, Clock, ChevronDown, ChevronUp,
   CheckCircle, Circle, ArrowRight, Calculator, Phone,
@@ -12,6 +12,9 @@ interface Props {
 }
 
 export default function LandingPage({ onNavigate }: Props) {
+  const { data: jurusanList } = useJurusan();
+  const { data: timelineData } = useTimeline();
+  const { data: faqData } = useFAQ();
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [calcJurusan, setCalcJurusan] = useState('rpl');
@@ -112,7 +115,7 @@ export default function LandingPage({ onNavigate }: Props) {
                     <p className="text-sm opacity-80">Total Pendaftar Saat Ini</p>
                     <p className="text-3xl font-bold">{totalTerisi} <span className="text-lg opacity-80">/ {totalKuota}</span></p>
                     <div className="w-full bg-white/20 rounded-full h-2 mt-2">
-                      <div className="bg-white rounded-full h-2 transition-all" style={{ width: `${(totalTerisi / totalKuota) * 100}%` }}></div>
+                      <div className="bg-white rounded-full h-2 transition-all" style={{ width: `${totalKuota > 0 ? (totalTerisi / totalKuota) * 100 : 0}%` }}></div>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-3">
@@ -141,7 +144,7 @@ export default function LandingPage({ onNavigate }: Props) {
           {[
             { label: 'Total Kuota', value: totalKuota, color: 'text-primary-600' },
             { label: 'Terisi', value: totalTerisi, color: 'text-emerald-600' },
-            { label: 'Sisa', value: totalKuota - totalTerisi, color: 'text-amber-600' },
+            { label: 'Sisa', value: Math.max(0, totalKuota - totalTerisi), color: 'text-amber-600' },
           ].map((s, i) => (
             <div key={i} className="bg-gray-50 rounded-xl p-4 text-center">
               <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
@@ -160,7 +163,7 @@ export default function LandingPage({ onNavigate }: Props) {
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {jurusanList.map(j => {
-              const persen = Math.round((j.terisi / j.kuota) * 100);
+              const persen = j.kuota > 0 ? Math.round((j.terisi / j.kuota) * 100) : 0;
               const isFull = persen >= 100;
               return (
                 <div key={j.id} className={`bg-white border-2 ${isFull ? 'border-rose-200 bg-rose-50/50' : 'border-gray-100 hover:border-primary-200'} rounded-2xl p-6 transition-all hover:shadow-lg`}>
@@ -281,11 +284,11 @@ export default function LandingPage({ onNavigate }: Props) {
             <div className="bg-white rounded-xl p-6 space-y-3">
               <div className="flex justify-between text-gray-600">
                 <span>Uang Pangkal / Masuk</span>
-                <span className="font-semibold text-gray-900">Rp {biayaMasuk[calcJurusan].toLocaleString('id-ID')}</span>
+                <span className="font-semibold text-gray-900">Rp {(biayaMasuk[calcJurusan] || 0).toLocaleString('id-ID')}</span>
               </div>
               <div className="flex justify-between text-gray-600">
                 <span>SPP per Bulan</span>
-                <span className="font-semibold text-gray-900">Rp {sppBulanan[calcJurusan].toLocaleString('id-ID')}</span>
+                <span className="font-semibold text-gray-900">Rp {(sppBulanan[calcJurusan] || 0).toLocaleString('id-ID')}</span>
               </div>
               <div className="flex justify-between text-gray-600">
                 <span>Biaya Pendaftaran</span>
@@ -294,7 +297,7 @@ export default function LandingPage({ onNavigate }: Props) {
               {calcCicilan > 1 && (
                 <div className="flex justify-between text-gray-600">
                   <span>Biaya Admin Cicilan (5%)</span>
-                  <span className="font-semibold text-amber-600">Rp {(biayaMasuk[calcJurusan] * 0.05).toLocaleString('id-ID')}</span>
+                  <span className="font-semibold text-amber-600">Rp {((biayaMasuk[calcJurusan] || 0) * 0.05).toLocaleString('id-ID')}</span>
                 </div>
               )}
               <div className="border-t pt-3 mt-3">

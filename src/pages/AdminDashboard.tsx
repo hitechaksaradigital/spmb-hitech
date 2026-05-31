@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Page } from '../App';
 import { UserRole, CalonSiswa } from '../types';
-import { siswaData, jurusanList, transaksiData } from '../data';
+import { useJurusan, useTransaksi } from '../hooks/useData';
+import { useAllCalonSiswa } from '../hooks/useCalonSiswa';
+import { supabase } from '../lib/supabase';
 import {
   LogOut, Users, FileSearch, CreditCard, Trophy, Send,
   CheckCircle, XCircle, ChevronDown, Eye, Search, Filter,
@@ -28,18 +30,22 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [broadcastSent, setBroadcastSent] = useState(false);
 
-  const filteredSiswa = siswaData.filter(s => {
-    const matchSearch = s.nama.toLowerCase().includes(searchQuery.toLowerCase()) || s.nisn.includes(searchQuery) || s.id.toLowerCase().includes(searchQuery.toLowerCase());
+  const { data: jurusanList } = useJurusan();
+  const { data: transaksiData } = useTransaksi();
+  const { data: allSiswa, approveDocument, rejectDocument, refetch } = useAllCalonSiswa();
+
+  const filteredSiswa = allSiswa.filter(s => {
+    const matchSearch = s.nama?.toLowerCase().includes(searchQuery.toLowerCase()) || s.nisn?.includes(searchQuery) || s.id?.toLowerCase().includes(searchQuery.toLowerCase());
     if (statusFilter === 'semua') return matchSearch;
     return matchSearch && s.statusBerkas === statusFilter;
   });
 
   const stats = {
-    total: siswaData.length,
-    draft: siswaData.filter(s => s.status === 'draft').length,
-    verifikasi: siswaData.filter(s => s.status === 'menunggu_verifikasi').length,
-    lunas: siswaData.filter(s => s.statusBayar === 'lunas').length,
-    belumBayar: siswaData.filter(s => s.statusBayar === 'belum_bayar').length,
+    total: allSiswa.length,
+    draft: allSiswa.filter(s => s.status === 'draft').length,
+    verifikasi: allSiswa.filter(s => s.status === 'menunggu_verifikasi').length,
+    lunas: allSiswa.filter(s => s.statusBayar === 'lunas').length,
+    belumBayar: allSiswa.filter(s => s.statusBayar === 'belum_bayar').length,
   };
 
   const navItems: { id: Tab; label: string; icon: React.ReactNode; roles: UserRole[] }[] = [
@@ -61,25 +67,32 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
     }
   };
 
-  const handleApproveDoc = () => {
-    if (selectedSiswa) setSelectedSiswa(null);
+  const handleApproveDoc = async () => {
+    if (selectedSiswa) {
+      await approveDocument(selectedSiswa.id);
+      await refetch();
+      setSelectedSiswa(null);
+    }
   };
 
-  const handleRejectDoc = () => {
+  const handleRejectDoc = async () => {
+    if (selectedSiswa) {
+      await rejectDocument(selectedSiswa.id, rejectReason);
+      await refetch();
+    }
     setShowRejectModal(false);
     setRejectReason('');
     setSelectedSiswa(null);
   };
 
-  // Ranking data
-  const rankedSiswa = [...siswaData]
+  const rankedSiswa = [...allSiswa]
     .filter(s => s.nilaiTes !== null)
     .map(s => ({
       ...s,
-      skorRapor: s.nilaiRata * 0.4,
-      skorTes: (s.nilaiTes || 0) * 0.35,
-      skorWawancara: (s.nilaiWawancara || 0) * 0.15,
-      skorTotal: (s.nilaiRata * 0.4) + ((s.nilaiTes || 0) * 0.35) + ((s.nilaiWawancara || 0) * 0.15),
+      skorRapor: (s.nilaiRata || 0) * 0.4,
+      skorTes: ((s.nilaiTes || 0) * 0.35),
+      skorWawancara: ((s.nilaiWawancara || 0) * 0.15),
+      skorTotal: ((s.nilaiRata || 0) * 0.4) + ((s.nilaiTes || 0) * 0.35) + ((s.nilaiWawancara || 0) * 0.15),
     }))
     .sort((a, b) => b.skorTotal - a.skorTotal);
 
@@ -185,12 +198,12 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                       </tr>
                     </thead>
                     <tbody>
-                      {siswaData.slice(0, 10).map(s => (
+                      {allSiswa.slice(0, 10).map(s => (
                         <tr key={s.id} className="border-b border-gray-50 hover:bg-gray-50">
                           <td className="py-3 font-mono text-xs text-gray-500">{s.id}</td>
                           <td className="py-3 font-medium text-gray-900">{s.nama}</td>
                           <td className="py-3 hidden sm:table-cell">{jurusanList.find(j => j.id === s.jurusan1)?.nama || '-'}</td>
-                          <td className="py-3">{statusBerkasLabel(s.statusBerkas)}</td>
+                          <td className="py-3">{statusBerkasLabel(s.statusBerkas || 'belum_upload')}</td>
                           <td className="py-3">
                             {s.statusBayar === 'lunas' ? <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Lunas</span>
                               : s.statusBayar === 'menunggu' ? <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">Menunggu</span>
@@ -205,7 +218,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
             </div>
           )}
 
-          {/* VERIFIKASI BERKAS - Split Screen */}
+          {/* VERIFIKASI BERKAS */}
           {activeTab === 'verifikasi' && (
             <div className="space-y-6 animate-fadeIn">
               <div className="flex items-center justify-between flex-wrap gap-4">
@@ -230,9 +243,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
               </div>
 
               {selectedSiswa ? (
-                /* Split Screen View */
                 <div className="grid lg:grid-cols-2 gap-6">
-                  {/* Left: Data Teks */}
                   <div className="bg-white rounded-xl border border-gray-200 p-6 overflow-y-auto max-h-[75vh]">
                     <div className="flex items-center justify-between mb-4">
                       <button onClick={() => setSelectedSiswa(null)} className="text-sm text-gray-500 hover:text-gray-700">← Kembali</button>
@@ -244,7 +255,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                         ['NISN', selectedSiswa.nisn], ['Email', selectedSiswa.email], ['No. HP', selectedSiswa.noHp],
                         ['Tempat/Tgl Lahir', `${selectedSiswa.tempatLahir}, ${selectedSiswa.tanggalLahir}`],
                         ['Jenis Kelamin', selectedSiswa.jenisKelamin], ['Alamat', selectedSiswa.alamat],
-                        ['Sekolah Asal', selectedSiswa.sekolahAsal], ['Nilai Rata-rata', selectedSiswa.nilaiRata.toString()],
+                        ['Sekolah Asal', selectedSiswa.sekolahAsal], ['Nilai Rata-rata', String(selectedSiswa.nilaiRata)],
                         ['Jurusan 1', jurusanList.find(j => j.id === selectedSiswa.jurusan1)?.nama || '-'],
                         ['Jurusan 2', jurusanList.find(j => j.id === selectedSiswa.jurusan2)?.nama || '-'],
                         ['Nama Ayah', selectedSiswa.namaAyah], ['Nama Ibu', selectedSiswa.namaIbu],
@@ -257,7 +268,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                     </div>
                     <div className="mt-6">
                       <h4 className="font-semibold text-gray-900 mb-3">Status Dokumen</h4>
-                      {selectedSiswa.dokumen.map((d, i) => (
+                      {selectedSiswa.dokumen?.map((d, i) => (
                         <div key={i} className="flex items-center justify-between py-2 border-b border-gray-50">
                           <span className="text-sm text-gray-700">{d.nama}</span>
                           {statusBerkasLabel(d.status)}
@@ -266,7 +277,6 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                     </div>
                   </div>
 
-                  {/* Right: Document Preview */}
                   <div className="bg-white rounded-xl border border-gray-200 p-6">
                     <h4 className="font-bold text-gray-900 mb-4">Pratinjau Dokumen</h4>
                     <div className="bg-gray-100 rounded-xl p-8 flex flex-col items-center justify-center min-h-[300px]">
@@ -274,7 +284,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                       <p className="text-gray-500 text-sm text-center">Pratinjau dokumen siswa</p>
                       <p className="text-gray-400 text-xs text-center mt-1">Klik dokumen di panel kiri untuk melihat</p>
                       <div className="mt-4 grid grid-cols-2 gap-2 w-full max-w-xs">
-                        {selectedSiswa.dokumen.filter(d => d.url).map((d, i) => (
+                        {selectedSiswa.dokumen?.filter(d => d.url).map((d, i) => (
                           <button key={i} className="text-xs bg-white border border-gray-200 rounded-lg px-3 py-2 hover:bg-primary-50 hover:border-primary-200 transition text-gray-700 truncate">
                             📄 {d.nama}
                           </button>
@@ -282,7 +292,6 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                       </div>
                     </div>
 
-                    {/* Quick Actions */}
                     <div className="mt-6 space-y-3">
                       <button onClick={handleApproveDoc} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-semibold transition flex items-center justify-center gap-2">
                         <CheckCircle className="w-5 h-5" /> Setujui Semua Berkas
@@ -294,7 +303,6 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                   </div>
                 </div>
               ) : (
-                /* List View */
                 <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
@@ -318,7 +326,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                             </td>
                             <td className="px-4 py-3 font-mono text-xs hidden md:table-cell">{s.nisn}</td>
                             <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{jurusanList.find(j => j.id === s.jurusan1)?.nama || '-'}</td>
-                            <td className="px-4 py-3">{statusBerkasLabel(s.statusBerkas)}</td>
+                            <td className="px-4 py-3">{statusBerkasLabel(s.statusBerkas || 'belum_upload')}</td>
                             <td className="px-4 py-3">
                               <button onClick={() => setSelectedSiswa(s)} className="text-primary-600 hover:text-primary-700 text-sm font-medium flex items-center gap-1">
                                 <Eye className="w-4 h-4" /> Review
@@ -335,7 +343,6 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                 </div>
               )}
 
-              {/* Reject Modal */}
               {showRejectModal && (
                 <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
                   <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 animate-fadeIn">
@@ -536,7 +543,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
                       {[
                         { val: 'draft', label: 'Formulir Draft', count: stats.draft },
                         { val: 'belum_bayar', label: 'Belum Bayar', count: stats.belumBayar },
-                        { val: 'terverifikasi', label: 'Terverifikasi', count: siswaData.filter(s => s.status === 'terverifikasi').length },
+                        { val: 'terverifikasi', label: 'Terverifikasi', count: allSiswa.filter(s => s.status === 'terverifikasi').length },
                         { val: 'semua', label: 'Semua', count: stats.total },
                       ].map(t => (
                         <button key={t.val} onClick={() => setBroadcastTarget(t.val)}
@@ -566,7 +573,7 @@ export default function AdminDashboard({ userName, role, onLogout }: Props) {
 
                   {broadcastSent && (
                     <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-emerald-700 text-sm animate-fadeIn">
-                      ✅ Pesan berhasil dikirim ke {broadcastTarget === 'semua' ? stats.total : broadcastTarget === 'draft' ? stats.draft : stats.belumBayar} penerima!
+                      ✅ Pesan berhasil dikirim!
                     </div>
                   )}
 
